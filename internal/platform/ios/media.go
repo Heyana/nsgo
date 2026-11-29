@@ -393,7 +393,7 @@ func (v *view) place(f driver.Bounds) {
 	}
 	transformed := v.styled && v.drawn.Transform != (driver.Transform{})
 	if !transformed && v.bar == nil && v.kind != driver.KindScroll {
-		v.native.Send(selSetFrame, apple.Rect(float64(f.Origin.X+v.shift.X), float64(f.Origin.Y+v.shift.Y),
+		apple.MsgRect(v.native, selSetFrame, apple.Rect(float64(f.Origin.X+v.shift.X), float64(f.Origin.Y+v.shift.Y),
 			float64(f.Size.Width), float64(f.Size.Height)))
 	} else {
 		b := objc.Send[apple.CGRect](v.native, selBounds)
@@ -421,7 +421,7 @@ func (v *view) place(f driver.Bounds) {
 		v.fitBackdrop(&v.style, float64(f.Size.Width), float64(f.Size.Height))
 	}
 	if v.componentView != 0 {
-		v.componentView.Send(selSetFrame, apple.Rect(0, 0, float64(f.Size.Width), float64(f.Size.Height)))
+		apple.MsgRect(v.componentView, selSetFrame, apple.Rect(0, 0, float64(f.Size.Width), float64(f.Size.Height)))
 	}
 	v.sizeContent()
 	if resized && v.sc != nil {

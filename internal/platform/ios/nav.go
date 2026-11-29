@@ -3,6 +3,7 @@
 package ios
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -32,6 +33,8 @@ type navBar struct {
 	edge            objc.ID // the swipe back's UIScreenEdgePanGestureRecognizer
 	slide           *slide  // the swipe back's, while it lasts
 	itemsSet        bool
+	styled          bool
+	styledCollapsed bool
 	// collapsed: the large title went into the bar as the content
 	// scrolled under it.
 	collapsed bool
@@ -80,6 +83,7 @@ type titleWrapState struct {
 var (
 	classNavDelegate, classSheet, classTitleView objc.Class
 	navDelegate                                  objc.ID // one delegate for every bar
+	defaultBarAppearance                         objc.ID // shared default UINavigationBarAppearance
 	bars                                         = map[objc.ID]*view{}
 	sheets                                       = map[objc.ID]*view{}
 	titleWraps                                   = map[objc.ID]*titleWrapState{}
@@ -269,9 +273,16 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 		b.bar.Send(sel("setLayoutMargins:"), edgeInsets{Left: 16, Right: 16})
 		b.item = objc.ID(apple.Class("UINavigationItem")).Send(selNew)
 		b.back = objc.ID(apple.Class("UINavigationItem")).Send(selNew)
-		v.native.Send(selAddSubview, b.bar)
+		apple.Msg(v.native, selAddSubview, uintptr(b.bar))
 		bars[b.bar] = v
 		v.bar = b
+		// Core already lays out a new screen using s.headers[0]/[1]; only
+		// dispatch EventScreenHeader if UIKit's measured bar height differs.
+		if c.LargeTitle {
+			b.reported = s.headers[1]
+		} else {
+			b.reported = s.headers[0]
+		}
 	}
 	old := b.config
 	b.config = *c
@@ -312,18 +323,54 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 		}
 		b.bar.Send(sel("setItems:animated:"), array, false)
 		array.Send(selRelease)
+		s.directTree(b.bar)
 	}
-	s.directTree(b.bar)
-	s.styleBar(b, c)
+	if !b.styled || b.styledCollapsed != b.collapsed || barStyleChanged(old, *c) {
+		s.styleBar(b, c)
+	}
 	s.layoutBar(v)
 	v.native.Send(sel("bringSubviewToFront:"), b.bar)
 	s.setSwipeBack(v)
+}
+
+func fontEqual(a, b driver.Font) bool {
+	return a.Family == b.Family &&
+		a.Language == b.Language &&
+		a.Size == b.Size &&
+		a.Weight == b.Weight &&
+		a.Italic == b.Italic &&
+		a.Variant == b.Variant &&
+		maps.Equal(a.Axes, b.Axes) &&
+		maps.Equal(a.Features, b.Features)
+}
+
+func fontIsZero(f driver.Font) bool {
+	return f.Family == "" &&
+		f.Language == "" &&
+		f.Size == 0 &&
+		f.Weight == 0 &&
+		!f.Italic &&
+		f.Variant == 0 &&
+		len(f.Axes) == 0 &&
+		len(f.Features) == 0
+}
+
+func barStyleChanged(a, b driver.ScreenConfig) bool {
+	return a.TintColor != b.TintColor ||
+		a.HeaderTransparent != b.HeaderTransparent ||
+		a.LargeTitle != b.LargeTitle ||
+		a.Background != b.Background ||
+		a.TitleColor != b.TitleColor ||
+		!fontEqual(a.TitleFont, b.TitleFont) ||
+		!fontEqual(a.LargeTitleFont, b.LargeTitleFont)
 }
 
 // styleBar sets the bar's appearance from the header's colors, UIKit's
 // own where they are unset, as NSH's header_appearance. A large title has
 // no background until it collapses, as under a navigation controller.
 func (s *surface) styleBar(b *navBar, c *driver.ScreenConfig) {
+	b.styled = true
+	b.styledCollapsed = b.collapsed
 	tint := objc.ID(0)
 	if c.TintColor != 0 {
 		tint = uiColor(c.TintColor)
@@ -333,6 +380,18 @@ func (s *surface) styleBar(b *navBar, c *driver.ScreenConfig) {
 		// tvOS refuses UINavigationBarAppearance but takes the title's attributes on the bar. Without them the title is in the system appearance's color, which need not show on the app's own background; without a TitleColor it goes back to that default.
 		attrs := headerTitleAttributes(c.TitleColor, c.TitleFont, false)
 		b.bar.Send(sel("setTitleTextAttributes:"), attrs)
+		return
+	}
+	if !c.HeaderTransparent && !(c.LargeTitle && !b.collapsed) && c.Background == 0 && c.TitleColor == 0 && fontIsZero(c.TitleFont) && fontIsZero(c.LargeTitleFont) && c.TintColor == 0 {
+		if defaultBarAppearance == 0 {
+			const systemChromeMaterial = 10
+			defaultBarAppearance = objc.ID(apple.Class("UINavigationBarAppearance")).Send(selNew)
+			defaultBarAppearance.Send(sel("configureWithDefaultBackground"))
+			defaultBarAppearance.Send(sel("setBackgroundEffect:"), objc.ID(apple.Class("UIBlurEffect")).Send(sel("effectWithStyle:"), systemChromeMaterial))
+		}
+		b.bar.Send(sel("setStandardAppearance:"), defaultBarAppearance)
+		b.bar.Send(sel("setScrollEdgeAppearance:"), defaultBarAppearance)
+		b.bar.Send(sel("setCompactAppearance:"), defaultBarAppearance)
 		return
 	}
 	a := objc.ID(apple.Class("UINavigationBarAppearance")).Send(selNew)
@@ -388,7 +447,8 @@ func (s *surface) showLargeTitle(b *navBar) {
 func (s *surface) layoutBar(v *view) {
 	b := v.bar
 	w := objc.Send[apple.CGRect](v.native, selBounds).Size.Width
-	if w != b.barWidth {
+	widthChanged := w != b.barWidth
+	if widthChanged {
 		b.barWidth = w
 		if tw := titleWraps[b.titleWrap]; tw != nil {
 			if tw.fills {
@@ -398,7 +458,7 @@ func (s *surface) layoutBar(v *view) {
 			}
 		}
 	}
-	if !b.config.LargeTitle {
+	if !b.config.LargeTitle && (b.fit == 0 || widthChanged) {
 		if fit := objc.Send[apple.CGSize](b.bar, sel("sizeThatFits:"), apple.CGSize{Width: w}); fit.Height > 0 {
 			b.fit = driver.Points(fit.Height)
 		}

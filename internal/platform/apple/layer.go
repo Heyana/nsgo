@@ -35,7 +35,9 @@ var (
 
 	caCurrentMediaTime func() float64
 	// msgSendFloat64 is objc_msgSend for a message that takes nothing and returns a double, registered once for per-frame reads.
-	msgSendFloat64     func(objc.ID, objc.SEL) float64
+	msgSendFloat64 func(objc.ID, objc.SEL) float64
+	// msgSendSetRect is objc_msgSend for a message that takes a CGRect and returns nothing, registered once for hot-path frame updates.
+	msgSendSetRect     func(objc.ID, objc.SEL, CGRect)
 	selTargetTimestamp = sel("targetTimestamp")
 )
 
@@ -740,6 +742,11 @@ func (r CAFrameRateRange) Clamped(screen float32) CAFrameRateRange {
 // registration.
 func MsgFloat64(id objc.ID, sel objc.SEL) float64 {
 	return msgSendFloat64(id, sel)
+}
+
+// MsgRect sends a message that takes a CGRect and returns nothing, without purego reflection overhead.
+func MsgRect(id objc.ID, sel objc.SEL, r CGRect) {
+	msgSendSetRect(id, sel, r)
 }
 
 // LinkFrameTime returns when the frame of a display link (a CADisplayLink, or the one an NSView makes) will show, its targetTimestamp, on time.Now's base: a frame's time for engine.Engine.FrameAt, from within the link's callback.

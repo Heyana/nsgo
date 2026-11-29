@@ -134,7 +134,9 @@ func init() {
 	loadBorders(cg)
 	qc := load("/System/Library/Frameworks/QuartzCore.framework/QuartzCore")
 	purego.RegisterLibFunc(&caCurrentMediaTime, qc, "CACurrentMediaTime")
-	purego.RegisterLibFunc(&msgSendFloat64, load("/usr/lib/libobjc.A.dylib"), "objc_msgSend")
+	libObjc := load("/usr/lib/libobjc.A.dylib")
+	purego.RegisterLibFunc(&msgSendFloat64, libObjc, "objc_msgSend")
+	purego.RegisterLibFunc(&msgSendSetRect, libObjc, "objc_msgSend")
 	loadTimeZone()
 }
 
