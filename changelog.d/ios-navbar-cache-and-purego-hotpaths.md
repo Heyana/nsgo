@@ -1,3 +1,3 @@
 ### Changed
 
-- Cache iOS `UINavigationBar` appearance and measured height, initialize reported header height on creation, and use reflection-free `apple.Msg`/`apple.MsgRect` on iOS view creation and frame hot paths (by @Heyana).
+- Lay out iOS screens with navigation bars with less main-thread work, restyling and measuring a bar only when its header changes (#2747 by @Heyana).

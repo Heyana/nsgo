@@ -35,6 +35,9 @@ type navBar struct {
 	itemsSet        bool
 	styled          bool
 	styledCollapsed bool
+	// refit: the bar's items or title view may have changed its height, so
+	// layoutBar measures it again even at the same width.
+	refit bool
 	// collapsed: the large title went into the bar as the content
 	// scrolled under it.
 	collapsed bool
@@ -323,11 +326,14 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 		}
 		b.bar.Send(sel("setItems:animated:"), array, false)
 		array.Send(selRelease)
-		s.directTree(b.bar)
 	}
+	// The items and title view set above may have made views UIKit gives
+	// no direction to, as an embedded surface sets no appearance proxy.
+	s.directTree(b.bar)
 	if !b.styled || b.styledCollapsed != b.collapsed || barStyleChanged(old, *c) {
 		s.styleBar(b, c)
 	}
+	b.refit = true
 	s.layoutBar(v)
 	v.native.Send(sel("bringSubviewToFront:"), b.bar)
 	s.setSwipeBack(v)
@@ -458,7 +464,8 @@ func (s *surface) layoutBar(v *view) {
 			}
 		}
 	}
-	if !b.config.LargeTitle && (b.fit == 0 || widthChanged) {
+	if !b.config.LargeTitle && (b.fit == 0 || widthChanged || b.refit) {
+		b.refit = false
 		if fit := objc.Send[apple.CGSize](b.bar, sel("sizeThatFits:"), apple.CGSize{Width: w}); fit.Height > 0 {
 			b.fit = driver.Points(fit.Height)
 		}

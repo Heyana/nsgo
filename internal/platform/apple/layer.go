@@ -744,7 +744,7 @@ func MsgFloat64(id objc.ID, sel objc.SEL) float64 {
 	return msgSendFloat64(id, sel)
 }
 
-// MsgRect sends a message that takes a CGRect and returns nothing, without purego reflection overhead.
+// MsgRect sends a message that takes a CGRect and returns nothing through an objc_msgSend registered once, rather than one objc.Send registers on every call.
 func MsgRect(id objc.ID, sel objc.SEL, r CGRect) {
 	msgSendSetRect(id, sel, r)
 }
