@@ -1123,15 +1123,16 @@ func (s *surface) animateSlide(sl *slide, from, to, seconds float64) {
 	tx.Send(sel("begin"))
 	done := objcblock.New(func(objc.Block) { s.endSlide(sl) })
 	tx.Send(sel("setCompletionBlock:"), done)
+	maxFPS := s.screenRate()
 	if sl.fade {
 		// Off is transparent: the top screen fades in over the one below,
 		// or out of it.
-		slideLayer(top, "opacity", 1-from, 1-to, seconds, false)
+		slideLayer(top, "opacity", 1-from, 1-to, seconds, false, maxFPS)
 	} else {
 		sl.dim.Send(sel("setAlpha:"), (1-to)*dimmed)
-		slideLayer(top, "transform.translation.x", from*w, to*w, seconds, true)
-		slideLayer(below, "transform.translation.x", -(1-from)*w*parallax, -(1-to)*w*parallax, seconds, true)
-		slideLayer(sl.dim, "opacity", (1-from)*dimmed, (1-to)*dimmed, seconds, false)
+		slideLayer(top, "transform.translation.x", from*w, to*w, seconds, true, maxFPS)
+		slideLayer(below, "transform.translation.x", -(1-from)*w*parallax, -(1-to)*w*parallax, seconds, true, maxFPS)
+		slideLayer(sl.dim, "opacity", (1-from)*dimmed, (1-to)*dimmed, seconds, false, maxFPS)
 	}
 	tx.Send(sel("commit"))
 	done.Release()
@@ -1139,7 +1140,7 @@ func (s *surface) animateSlide(sl *slide, from, to, seconds float64) {
 
 // slideLayer animates key of view's layer from from to to, over its
 // value when additive, and holds the end until the slide ends.
-func slideLayer(view objc.ID, key string, from, to, seconds float64, additive bool) {
+func slideLayer(view objc.ID, key string, from, to, seconds float64, additive bool, maxFPS int) {
 	if view == 0 {
 		return
 	}
@@ -1154,6 +1155,7 @@ func slideLayer(view objc.ID, key string, from, to, seconds float64, additive bo
 		sel("functionWithControlPoints::::"), c.X1, c.Y1, c.X2, c.Y2))
 	anim.Send(sel("setFillMode:"), apple.NSString("forwards"))
 	anim.Send(sel("setRemovedOnCompletion:"), false)
+	apple.SetAnimationFrameRate(anim, maxFPS)
 	view.Send(selLayer).Send(sel("addAnimation:forKey:"), anim, apple.NSString(slideKey))
 }
 

@@ -1929,6 +1929,9 @@ func (s *surface) delete(v *view, kept bool) {
 		if b.system != 0 {
 			b.system.Send(selRelease)
 		}
+		if b.symbols != 0 {
+			b.symbols.Send(selRelease)
+		}
 	}
 	if v.headerWrap != 0 {
 		delete(titleWraps, v.headerWrap)

@@ -37,8 +37,9 @@ var (
 	// msgSendFloat64 is objc_msgSend for a message that takes nothing and returns a double, registered once for per-frame reads.
 	msgSendFloat64 func(objc.ID, objc.SEL) float64
 	// msgSendSetRect is objc_msgSend for a message that takes a CGRect and returns nothing, registered once for hot-path frame updates.
-	msgSendSetRect     func(objc.ID, objc.SEL, CGRect)
-	selTargetTimestamp = sel("targetTimestamp")
+	msgSendSetRect                func(objc.ID, objc.SEL, CGRect)
+	selTargetTimestamp            = sel("targetTimestamp")
+	selSetPreferredFrameRateRange = sel("setPreferredFrameRateRange:")
 )
 
 // StyleLayer draws vs with a view's CALayer. An NSView whose layer it
@@ -131,6 +132,7 @@ func styleLayerBound(layer objc.ID, was, vs *driver.ViewStyle, view objc.ID, bou
 		}
 		anim.Send(sel("setDuration:"), tr.Duration.Seconds())
 		anim.Send(sel("setTimingFunction:"), timing(tr.Easing))
+		SetAnimationFrameRate(anim, 0)
 		if tr.Delay > 0 {
 			anim.Send(sel("setBeginTime:"), caCurrentMediaTime()+tr.Delay.Seconds())
 			anim.Send(sel("setFillMode:"), NSString("backwards"))
@@ -747,6 +749,25 @@ func MsgFloat64(id objc.ID, sel objc.SEL) float64 {
 // MsgRect sends a message that takes a CGRect and returns nothing through an objc_msgSend registered once, rather than one objc.Send registers on every call.
 func MsgRect(id objc.ID, sel objc.SEL, r CGRect) {
 	msgSendSetRect(id, sel, r)
+}
+
+// SetAnimationFrameRate hints Core Animation to drive anim at the display's
+// high refresh rate (e.g. 80-120 Hz on ProMotion displays) instead of falling
+// back to 60 Hz or lower during deceleration.
+func SetAnimationFrameRate(anim objc.ID, maxFPS int) {
+	if anim == 0 || !objc.Send[bool](anim, sel("respondsToSelector:"), selSetPreferredFrameRateRange) {
+		return
+	}
+	if maxFPS <= 0 {
+		maxFPS = 120
+	}
+	top := float32(maxFPS)
+	low := min(float32(80), top)
+	anim.Send(selSetPreferredFrameRateRange, CAFrameRateRange{
+		Minimum:   low,
+		Maximum:   top,
+		Preferred: top,
+	})
 }
 
 // LinkFrameTime returns when the frame of a display link (a CADisplayLink, or the one an NSView makes) will show, its targetTimestamp, on time.Now's base: a frame's time for engine.Engine.FrameAt, from within the link's callback.
