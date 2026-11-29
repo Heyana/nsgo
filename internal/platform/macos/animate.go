@@ -61,7 +61,7 @@ func (s *surface) frameRateRange() apple.CAFrameRateRange {
 	if s.preferredRate.Preferred > 0 && !s.animating() && s.selecting == nil && s.perf == nil {
 		return s.preferredRate.Clamped(maximum)
 	}
-	return apple.CAFrameRateRange{Minimum: min(maximum, 80), Maximum: maximum, Preferred: maximum}
+	return apple.FrameRateRange(maximum)
 }
 
 func (s *surface) applyFrameRate() {

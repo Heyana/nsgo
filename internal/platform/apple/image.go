@@ -894,8 +894,8 @@ func frameAnimation(d *decoded) objc.ID {
 	return anim
 }
 
-// AnimateIn presents a modal's layer as a asks: sliding up from distance points below, or fading in, and calls done once the entrance finishes (at once when there is no animation). Reduced motion fades instead of sliding.
-func AnimateIn(layer objc.ID, a driver.ModalAnimation, distance float64, reduceMotion bool, done func()) {
+// AnimateIn presents a modal's layer as a asks: sliding up from distance points below, or fading in, at up to rate, its screen's highest refresh rate (SetAnimationFrameRate), and calls done once the entrance finishes (at once when there is no animation). Reduced motion fades instead of sliding.
+func AnimateIn(layer objc.ID, a driver.ModalAnimation, distance float64, rate int, reduceMotion bool, done func()) {
 	if a == driver.ModalSlide && reduceMotion {
 		a = driver.ModalFade
 	}
@@ -919,7 +919,7 @@ func AnimateIn(layer objc.ID, a driver.ModalAnimation, distance float64, reduceM
 		}
 		return
 	}
-	SetAnimationFrameRate(anim, 0)
+	SetAnimationFrameRate(anim, rate)
 	if done != nil {
 		tx := objc.ID(Class("CATransaction"))
 		tx.Send(sel("begin"))

@@ -40,6 +40,8 @@ var (
 	msgSendSetRect                func(objc.ID, objc.SEL, CGRect)
 	selTargetTimestamp            = sel("targetTimestamp")
 	selSetPreferredFrameRateRange = sel("setPreferredFrameRateRange:")
+	selMaximumFramesPerSecond     = sel("maximumFramesPerSecond")
+	selWindow                     = sel("window")
 )
 
 // StyleLayer draws vs with a view's CALayer. An NSView whose layer it
@@ -112,6 +114,15 @@ func styleLayerBound(layer objc.ID, was, vs *driver.ViewStyle, view objc.ID, bou
 	setBorders(layer, vs, &tr, bound)
 	applyDecor(layer, vs, bound)
 	SetTransformGeometry(layer, vs.Transform, geom)
+	rate := 0
+	if len(keys) > 0 {
+		// A view's own layer has the view as its delegate.
+		if view != 0 {
+			rate = ScreenRate(view)
+		} else {
+			rate = ScreenRate(layer.Send(sel("delegate")))
+		}
+	}
 	for i, k := range keys {
 		to := layer.Send(selValueForKey, NSString(k))
 		if from[i] == to || (from[i] != 0 && objc.Send[bool](from[i], sel("isEqual:"), to)) {
@@ -132,7 +143,7 @@ func styleLayerBound(layer objc.ID, was, vs *driver.ViewStyle, view objc.ID, bou
 		}
 		anim.Send(sel("setDuration:"), tr.Duration.Seconds())
 		anim.Send(sel("setTimingFunction:"), timing(tr.Easing))
-		SetAnimationFrameRate(anim, 0)
+		SetAnimationFrameRate(anim, rate)
 		if tr.Delay > 0 {
 			anim.Send(sel("setBeginTime:"), caCurrentMediaTime()+tr.Delay.Seconds())
 			anim.Send(sel("setFillMode:"), NSString("backwards"))
@@ -751,23 +762,33 @@ func MsgRect(id objc.ID, sel objc.SEL, r CGRect) {
 	msgSendSetRect(id, sel, r)
 }
 
-// SetAnimationFrameRate hints Core Animation to drive anim at the display's
-// high refresh rate (e.g. 80-120 Hz on ProMotion displays) instead of falling
-// back to 60 Hz or lower during deceleration.
-func SetAnimationFrameRate(anim objc.ID, maxFPS int) {
-	if anim == 0 || !objc.Send[bool](anim, sel("respondsToSelector:"), selSetPreferredFrameRateRange) {
+// FrameRateRange is the range that keeps motion smooth on a screen whose highest rate is maximum, in Hz: at least 80 Hz, as ProMotion needs, up to the screen's highest.
+func FrameRateRange(maximum float32) CAFrameRateRange {
+	return CAFrameRateRange{Minimum: min(maximum, 80), Maximum: maximum, Preferred: maximum}
+}
+
+// ScreenRate is the highest refresh rate, in Hz, of the screen view's window is on (an NSView's or a UIView's), or 0 when it has none yet.
+func ScreenRate(view objc.ID) int {
+	if view == 0 || !objc.Send[bool](view, sel("respondsToSelector:"), selWindow) {
+		return 0
+	}
+	window := view.Send(selWindow)
+	if window == 0 {
+		return 0
+	}
+	screen := window.Send(sel("screen"))
+	if screen == 0 || !objc.Send[bool](screen, sel("respondsToSelector:"), selMaximumFramesPerSecond) {
+		return 0
+	}
+	return max(objc.Send[int](screen, selMaximumFramesPerSecond), 0)
+}
+
+// SetAnimationFrameRate asks Core Animation to run anim at up to rate, a screen's highest refresh rate in Hz (FrameRateRange), as ProMotion displays otherwise may run it at 60 Hz or lower. A rate of 0, an unknown screen, leaves the system's choice.
+func SetAnimationFrameRate(anim objc.ID, rate int) {
+	if anim == 0 || rate <= 0 || !objc.Send[bool](anim, sel("respondsToSelector:"), selSetPreferredFrameRateRange) {
 		return
 	}
-	if maxFPS <= 0 {
-		maxFPS = 120
-	}
-	top := float32(maxFPS)
-	low := min(float32(80), top)
-	anim.Send(selSetPreferredFrameRateRange, CAFrameRateRange{
-		Minimum:   low,
-		Maximum:   top,
-		Preferred: top,
-	})
+	anim.Send(selSetPreferredFrameRateRange, FrameRateRange(float32(rate)))
 }
 
 // LinkFrameTime returns when the frame of a display link (a CADisplayLink, or the one an NSView makes) will show, its targetTimestamp, on time.Now's base: a frame's time for engine.Engine.FrameAt, from within the link's callback.

@@ -1,7 +1,7 @@
 ### Changed
 
-- Hint 80–120 Hz ProMotion frame rates on Apple route, modal and layer transitions, skip bounds reads in `FollowBounds` when a layer has no decoration, and include worst-case `max` frame time in `-fps` output (#2716 by @Heyana).
+- Run route, modal and style transitions on macOS and iOS at up to the screen's highest refresh rate, such as ProMotion's 120 Hz, and include the worst frame time as `max` in `nsgo test -fps` output (#2716 by @Heyana).
 
 ### Fixed
 
-- Release retained navigation bar symbol images when a screen view is deleted on iOS (#2716 by @Heyana).
+- Release a screen's header symbol buttons on iOS when the screen is deleted (#2716 by @Heyana).

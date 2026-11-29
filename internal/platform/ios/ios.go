@@ -1822,7 +1822,7 @@ func (s *surface) finish() {
 				shown()
 			} else {
 				h := objc.Send[apple.CGRect](v.native.Send(selSuperview), selBounds).Size.Height
-				apple.AnimateIn(v.native.Send(selLayer), v.modal.Animation, h, s.motionReduced(), shown)
+				apple.AnimateIn(v.native.Send(selLayer), v.modal.Animation, h, s.screenRate(), s.motionReduced(), shown)
 			}
 		}
 	}
