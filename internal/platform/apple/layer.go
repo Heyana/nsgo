@@ -36,7 +36,10 @@ var (
 	caCurrentMediaTime func() float64
 	// msgSendFloat64 is objc_msgSend for a message that takes nothing and returns a double, registered once for per-frame reads.
 	msgSendFloat64 func(objc.ID, objc.SEL) float64
-	// msgSendSetRect is objc_msgSend for a message that takes a CGRect and returns nothing, registered once for hot-path frame updates.
+	// msgSendSetFloat64, msgSendSetFloat32, msgSendSetSize and msgSendSetRect are objc_msgSend registrations for hot-path layer and frame setters.
+	msgSendSetFloat64             func(objc.ID, objc.SEL, float64)
+	msgSendSetFloat32             func(objc.ID, objc.SEL, float32)
+	msgSendSetSize                func(objc.ID, objc.SEL, CGSize)
 	msgSendSetRect                func(objc.ID, objc.SEL, CGRect)
 	selTargetTimestamp            = sel("targetTimestamp")
 	selSetPreferredFrameRateRange = sel("setPreferredFrameRateRange:")
@@ -82,21 +85,16 @@ func styleLayerBound(layer objc.ID, was, vs *driver.ViewStyle, view objc.ID, bou
 			}
 		}()
 	}
-	color := func(sel objc.SEL, c driver.Color) {
-		if c == 0 {
-			layer.Send(sel, uintptr(0))
-			return
-		}
-		ref := CGColor(c)
-		layer.Send(sel, ref)
-		Release(ref)
+	setLayerColor(layer, selSetBackgroundColor, vs.Background)
+	MsgSetFloat64(layer, selSetCornerRadius, float64(vs.CornerRadius))
+	MsgSetFloat64(layer, selSetBorderWidth, float64(vs.BorderWidth))
+	setLayerColor(layer, selSetBorderColor, vs.BorderColor)
+	MsgSetFloat32(layer, selSetOpacity, vs.Opacity)
+	var clip uintptr
+	if vs.Clip {
+		clip = 1
 	}
-	color(selSetBackgroundColor, vs.Background)
-	layer.Send(selSetCornerRadius, float64(vs.CornerRadius))
-	layer.Send(selSetBorderWidth, float64(vs.BorderWidth))
-	color(selSetBorderColor, vs.BorderColor)
-	layer.Send(selSetOpacity, vs.Opacity)
-	layer.Send(selSetMasksToBounds, vs.Clip)
+	Msg(layer, selSetMasksToBounds, clip)
 	sh := layerShadow(vs)
 	switch {
 	case view != 0:
@@ -104,12 +102,12 @@ func styleLayerBound(layer objc.ID, was, vs *driver.ViewStyle, view objc.ID, bou
 			setViewShadow(view, sh)
 		}
 	case sh.Color == 0:
-		layer.Send(selSetShadowOpacity, float32(0))
+		MsgSetFloat32(layer, selSetShadowOpacity, 0)
 	default:
-		color(selSetShadowColor, sh.Color)
-		layer.Send(selSetShadowOffset, CGSize{Width: float64(sh.Offset.X), Height: float64(sh.Offset.Y)})
-		layer.Send(selSetShadowRadius, float64(sh.Blur)/2)
-		layer.Send(selSetShadowOpacity, float32(1))
+		setLayerColor(layer, selSetShadowColor, sh.Color)
+		MsgSetSize(layer, selSetShadowOffset, CGSize{Width: float64(sh.Offset.X), Height: float64(sh.Offset.Y)})
+		MsgSetFloat64(layer, selSetShadowRadius, float64(sh.Blur)/2)
+		MsgSetFloat32(layer, selSetShadowOpacity, 1)
 	}
 	setBorders(layer, vs, &tr, bound)
 	applyDecor(layer, vs, bound)
@@ -530,7 +528,6 @@ var (
 	selAnchorPoint, selSetTransform objc.SEL
 	layerBounds                     func(objc.ID, objc.SEL) CGRect
 	layerAnchor                     func(objc.ID, objc.SEL) CGPoint
-	msgSendSetFloat32               func(objc.ID, objc.SEL, float32)
 	classGetMethodImplementation    func(objc.Class, objc.SEL) uintptr
 	// setTransforms are the setTransform: implementations SetTransform
 	// calls, by the layer's class.
@@ -568,14 +565,12 @@ func bindTransforms() {
 	}
 	purego.RegisterLibFunc(&layerBounds, lib, rect)
 	purego.RegisterLibFunc(&layerAnchor, lib, "objc_msgSend")
-	purego.RegisterLibFunc(&msgSendSetFloat32, lib, "objc_msgSend")
 	purego.RegisterLibFunc(&classGetMethodImplementation, lib, "class_getMethodImplementation")
 }
 
 // setLayerOpacity sets layer's opacity through a typed registration so animated
 // fades do not box float32 into ID.Send's variadic interface slice.
 func setLayerOpacity(layer objc.ID, opacity float32) {
-	bindTransforms()
 	msgSendSetFloat32(layer, selSetOpacity, opacity)
 }
 
@@ -755,6 +750,21 @@ func (r CAFrameRateRange) Clamped(screen float32) CAFrameRateRange {
 // registration.
 func MsgFloat64(id objc.ID, sel objc.SEL) float64 {
 	return msgSendFloat64(id, sel)
+}
+
+// MsgSetFloat64 sends a message that takes a float64 and returns nothing through an objc_msgSend registered once.
+func MsgSetFloat64(id objc.ID, sel objc.SEL, v float64) {
+	msgSendSetFloat64(id, sel, v)
+}
+
+// MsgSetFloat32 sends a message that takes a float32 and returns nothing through an objc_msgSend registered once.
+func MsgSetFloat32(id objc.ID, sel objc.SEL, v float32) {
+	msgSendSetFloat32(id, sel, v)
+}
+
+// MsgSetSize sends a message that takes a CGSize and returns nothing through an objc_msgSend registered once.
+func MsgSetSize(id objc.ID, sel objc.SEL, v CGSize) {
+	msgSendSetSize(id, sel, v)
 }
 
 // MsgRect sends a message that takes a CGRect and returns nothing through an objc_msgSend registered once, rather than one objc.Send registers on every call.

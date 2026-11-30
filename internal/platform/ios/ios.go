@@ -122,9 +122,11 @@ type view struct {
 
 	// props are the view's last props; the rest what access.go last
 	// gave UIKit.
-	props               driver.ViewProps
-	propsSet, textSet   bool
-	axElement, axCustom bool
+	props                                  driver.ViewProps
+	propsSet, textSet                      bool
+	axElement, axCustom, axModal, axHidden bool
+	axContainer                            uint8
+	axHint, axValue                        string
 
 	// frame is where the view shows now; style its own style, which its
 	// animated values and a layout animation draw over.

@@ -136,6 +136,9 @@ func init() {
 	purego.RegisterLibFunc(&caCurrentMediaTime, qc, "CACurrentMediaTime")
 	libObjc := load("/usr/lib/libobjc.A.dylib")
 	purego.RegisterLibFunc(&msgSendFloat64, libObjc, "objc_msgSend")
+	purego.RegisterLibFunc(&msgSendSetFloat64, libObjc, "objc_msgSend")
+	purego.RegisterLibFunc(&msgSendSetFloat32, libObjc, "objc_msgSend")
+	purego.RegisterLibFunc(&msgSendSetSize, libObjc, "objc_msgSend")
 	purego.RegisterLibFunc(&msgSendSetRect, libObjc, "objc_msgSend")
 	loadTimeZone()
 }
