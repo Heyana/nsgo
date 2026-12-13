@@ -543,3 +543,114 @@ func overlayPanelDoesNotAutoFocus(t *testing.T) {
 		t.Fatal("AutoFocus overlay panel did not close")
 	}
 }
+
+// An overlay anchored near the top of a window right below the menu bar whose
+// shadow margin extends into the menu bar and whose origin is fractional must
+// not be clamped by AppKit or drift out of alignment with its owner window,
+// so pressing a compact button inside it succeeds.
+func TestOverlayPanelTopNearMenuBarPress(t *testing.T) {
+	onMain(func() { overlayPanelTopNearMenuBarPress(t) })
+}
+
+func overlayPanelTopNearMenuBarPress(t *testing.T) {
+	loadAppKit()
+	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+	defer pool.Send(sel("drain"))
+	screen := objc.ID(apple.Class("NSScreen")).Send(sel("mainScreen"))
+	visible := objc.Send[apple.CGRect](screen, sel("visibleFrame"))
+	const winW, winH = 320.0, 220.0
+	winY := visible.Origin.Y + visible.Size.Height - winH
+	window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+		apple.Rect(visible.Origin.X+100, winY, winW, winH), uint(0), uint(2), false)
+	window.Send(sel("setReleasedWhenClosed:"), false)
+	defer func() {
+		window.Send(sel("close"))
+		window.Send(selRelease)
+	}()
+
+	var pressed atomic.Int32
+	var open *core.Signal[bool]
+	ev := NewView(func(cx *core.Scope) core.Node {
+		open = core.NewSignal(cx, true)
+		var trigger core.Ref
+		return core.View{Style: core.Style{Width: core.Pt(winW), Height: core.Pt(winH)}, Children: []core.Node{
+			core.View{Ref: &trigger, Style: core.Style{Position: core.Absolute, Left: core.Pt(40.5), Top: core.Pt(10.5),
+				Width: core.Pt(80), Height: core.Pt(24)}},
+			core.Show{When: open.Get, Then: func(*core.Scope) core.Node {
+				return core.Overlay{Anchor: &trigger, Placement: core.PlaceBottom, Align: core.AlignStart, TestID: "menu",
+					Style: core.Style{
+						Width:        core.Pt(160),
+						Height:       core.Pt(260),
+						Background:   core.RGB(0xeeeeee),
+						ShadowRadius: 40,
+						ShadowOffset: core.Point{Y: 16},
+						ShadowColor:  core.RGBA(0x000000, 0.16),
+					},
+					Children: []core.Node{
+						core.View{TestID: "row", Role: core.RoleButton, Label: "Row", OnPress: func(core.PressEvent) { pressed.Add(1); open.Set(false) },
+							Style: core.Style{Position: core.Absolute, Left: core.Pt(8), Top: core.Pt(10), Width: core.Pt(140), Height: core.Pt(24)}},
+					}}
+			}},
+		}}
+	}, Options{Width: winW, Height: winH})
+	defer ev.Close()
+	window.Send(sel("setContentView:"), objc.ID(ev.Handle()))
+	window.Send(sel("orderFrontRegardless"))
+
+	pump := func(cond func() bool) bool {
+		app := nsApp()
+		mode := apple.NSString("kCFRunLoopDefaultMode")
+		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+			if cond() {
+				return true
+			}
+			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
+			if e := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, mode, true); e != 0 {
+				app.Send(sel("sendEvent:"), e)
+			}
+		}
+		return cond()
+	}
+	find := func(id string) *view {
+		for _, v := range ev.s.views {
+			if v != nil && v.viewProps().TestID == id {
+				return v
+			}
+		}
+		return nil
+	}
+	if !pump(func() bool { return find("menu") != nil && overlayPanelOf(find("menu")) != nil }) {
+		t.Fatal("the overlay panel did not open")
+	}
+	menu, row := find("menu"), find("row")
+	p := overlayPanelOf(menu)
+	ts := &testSurface{s: ev.s, fixed: true}
+	ev.s.testPointer = &apple.CGPoint{}
+	mf := menu.nativeFrame()
+	rf := row.nativeFrame()
+	at := driver.Point{
+		X: mf.Origin.X + rf.Origin.X + rf.Size.Width/2,
+		Y: mf.Origin.Y + rf.Origin.Y + rf.Size.Height/2,
+	}
+	if got := ts.hit(at); got != row.native {
+		t.Errorf("a press at %v hits %v, want the row %v (panel=%v)", at, got, row.native, objc.Send[apple.CGRect](p.panel, selFrame))
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = ts.Press(at, 0, driver.Modifiers{})
+	}()
+	if !pump(func() bool {
+		select {
+		case <-done:
+			return pressed.Load() == 1
+		default:
+			return false
+		}
+	}) {
+		t.Errorf("the row was pressed %d times, want once", pressed.Load())
+	}
+	if !pump(func() bool { return len(overlayPanels) == 0 }) {
+		t.Fatal("the panel stayed after its overlay closed")
+	}
+}

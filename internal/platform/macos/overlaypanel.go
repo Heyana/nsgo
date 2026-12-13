@@ -70,7 +70,8 @@ func registerOverlayPanels() {
 		return
 	}
 	yes := func(objc.ID, objc.SEL) bool { return true }
-	classOverlayPanel = register("NsgoOverlayPanel", apple.Class("NSPanel"), nil, []objc.MethodDef{
+	panelSuper := apple.Class("NSPanel")
+	classOverlayPanel = register("NsgoOverlayPanel", panelSuper, nil, []objc.MethodDef{
 		{Cmd: sel("canBecomeKeyWindow"), Fn: yes},
 		{Cmd: sel("canBecomeMainWindow"), Fn: func(objc.ID, objc.SEL) bool { return false }},
 		// Ordering a panel whose firstResponder is still itself makes AppKit
@@ -91,7 +92,9 @@ func registerOverlayPanels() {
 			}
 			return apple.SendSuper[bool](self, cmd, responder)
 		}},
+		{Cmd: sel("forwardInvocation:"), Fn: unconstrainedFrameForward},
 	})
+	installUnconstrainedFrame(classOverlayPanel, panelSuper)
 	classOverlayHost = register("NsgoOverlayHost", apple.Class("NSView"), nil, []objc.MethodDef{
 		{Cmd: sel("isFlipped"), Fn: yes},
 		{Cmd: sel("acceptsFirstMouse:"), Fn: func(objc.ID, objc.SEL, objc.ID) bool { return true }},
@@ -295,10 +298,15 @@ func (p *overlayPanel) place() {
 	if objc.Send[apple.CGRect](p.panel, selFrame) != on {
 		p.panel.Send(sel("setFrame:display:"), on, true)
 	}
+	// Read back the actual screen frame (AppKit may round fractional origins)
+	// so the host's bounds stay aligned with the owner window's coordinates.
+	actual := objc.Send[apple.CGRect](p.panel, selFrame)
+	actualIn := objc.Send[apple.CGRect](p.owner, sel("convertRectFromScreen:"), actual)
+	actualArea := objc.Send[apple.CGRect](root.native, sel("convertRect:fromView:"), actualIn, objc.ID(0))
 	// The host's coordinates are the root view's over the panel: the
 	// overlay keeps its frame.
-	p.host.Send(sel("setFrame:"), apple.Rect(0, 0, on.Size.Width, on.Size.Height))
-	p.host.Send(sel("setBoundsOrigin:"), area.Origin)
+	p.host.Send(sel("setFrame:"), apple.Rect(0, 0, actual.Size.Width, actual.Size.Height))
+	p.host.Send(sel("setBoundsOrigin:"), actualArea.Origin)
 	if p.v.native.Send(selSuperview) != p.host {
 		apple.Msg(p.host, selAddSubview, uintptr(p.v.native))
 	}
