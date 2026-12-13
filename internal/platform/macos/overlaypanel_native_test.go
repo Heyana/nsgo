@@ -556,8 +556,11 @@ func overlayPanelTopNearMenuBarPress(t *testing.T) {
 	loadAppKit()
 	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
 	defer pool.Send(sel("drain"))
-	screen := objc.ID(apple.Class("NSScreen")).Send(sel("mainScreen"))
-	visible := objc.Send[apple.CGRect](screen, sel("visibleFrame"))
+	screens := screenFrames("visibleFrame")
+	if len(screens) == 0 {
+		t.Skip("no native display")
+	}
+	visible := screens[0]
 	const winW, winH = 320.0, 220.0
 	winY := visible.Origin.Y + visible.Size.Height - winH
 	window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
@@ -624,6 +627,10 @@ func overlayPanelTopNearMenuBarPress(t *testing.T) {
 	}
 	menu, row := find("menu"), find("row")
 	p := overlayPanelOf(menu)
+	panel := objc.Send[apple.CGRect](p.panel, selFrame)
+	if top, visTop := panel.Origin.Y+panel.Size.Height, visible.Origin.Y+visible.Size.Height; top <= visTop {
+		t.Errorf("overlay panel top %g was clamped to visibleFrame top %g (panel=%v)", top, visTop, panel)
+	}
 	ts := &testSurface{s: ev.s, fixed: true}
 	ev.s.testPointer = &apple.CGPoint{}
 	mf := menu.nativeFrame()

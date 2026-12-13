@@ -714,7 +714,7 @@ jobs:
       - name: Test macOS backend
         # Tests that drive a live window run in apple-window, which has a session; here they would only fail on an instance that came up in Setup Assistant (#2771).
         # nsgotest builds the test-host files and the native tests beside them, such as the overlay panel's, which run nowhere else.
-        run: go tool nsgo test ./internal/platform/macos -- -tags=nsgotest -skip '^(TestAccessoryWindowFullScreenNative|TestChildWindowFollowsParent|TestInputMethodCommitAndSinkCandidates|TestBackdropColorFiltersChangeWhatIsBehind|TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative|TestOverlayShowsPastItsWindow)$'
+        run: go tool nsgo test ./internal/platform/macos -- -tags=nsgotest -skip '^(TestAccessoryWindowFullScreenNative|TestChildWindowFollowsParent|TestInputMethodCommitAndSinkCandidates|TestBackdropColorFiltersChangeWhatIsBehind|TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative|TestOverlayShowsPastItsWindow|TestOverlayPanelTopNearMenuBarPress)$'
       - name: Test native input isolation
         run: go tool nsgo test -target macos ./testdata/inputisolation
       - name: Test terminal mouse routing
@@ -857,8 +857,8 @@ jobs:
           go tool nsgo test -run '^TestOffscreen(Batches|Input)$' ./internal/platform/macos -- -tags=nsgotest
           go tool nsgo test -target macos -offscreen ./internal/testhost/testdata/offscreen
       - name: Test the live windows
-        # TestOverlayShowsPastItsWindow presses a row in an overlay's panel with a posted event: on an apple instance without a usable session the press reached the panel at a point off its row, as though the window server still had the panel at the screen's top left.
-        run: go tool nsgo test -run '^(TestAccessoryWindowFullScreenNative|TestChildWindowFollowsParent|TestInputMethodCommitAndSinkCandidates|TestBackdropColorFiltersChangeWhatIsBehind|TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative|TestOverlayShowsPastItsWindow)$' ./internal/platform/macos -- -count=1 -tags=nsgotest
+        # TestOverlayShowsPastItsWindow and TestOverlayPanelTopNearMenuBarPress press a row in an overlay's panel with a posted event: on an apple instance without a usable session the press reached the panel at a point off its row, as though the window server still had the panel at the screen's top left.
+        run: go tool nsgo test -run '^(TestAccessoryWindowFullScreenNative|TestChildWindowFollowsParent|TestInputMethodCommitAndSinkCandidates|TestBackdropColorFiltersChangeWhatIsBehind|TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative|TestOverlayShowsPastItsWindow|TestOverlayPanelTopNearMenuBarPress)$' ./internal/platform/macos -- -count=1 -tags=nsgotest
       - name: Test keyboard activation
         env:
           NSGO_TARGET_E2E: "1"
